@@ -76,7 +76,7 @@ def main():
     parser.add_argument('--pages', type=positive, default=10, help='max pages per REST list')
     parser.add_argument('--limit', type=positive, default=300, help='max forks and direct stargazers each')
     parser.add_argument('--accounts', type=positive, default=600, help='max distinct accounts to expand')
-    parser.add_argument('--budget', type=positive, default=2000, help='max GitHub CLI requests')
+    parser.add_argument('--budget', type=positive, default=2000, help='max GitHub API requests')
     args = parser.parse_args()
     if bool(args.target) == bool(args.replay):
         parser.error('请给出一个仓库或 --replay，不能同时使用')

@@ -71,7 +71,9 @@ python3 scripts/audit.py --replay ../audit-result/snapshot.json --baseline ../ea
 3. 榜单按仓库和账号的数字 ID 去重，至少两人共同出现才列出。占比分母是对应组中列表可查的人数，不是该项目总 Star 数。时间均为 UTC。
 4. GitHub 的公开事件有时间和条数限制。完整点星名单可能不可用，取消点星、改写上游历史、只在本地开发等都会影响解释。共享兴趣或同一推广渠道也会造成重合。
 
-默认每人最多查 100 条近期公开事件、100 个可见点星目标和 20 个公开自有仓库。一次调查默认最多扩展 600 个账号，最多发起 2000 次 GitHub CLI 请求；大仓库可先降低 `--limit`、`--accounts` 和 `--budget`。运行 `python3 scripts/audit.py --help` 查看参数。先看报告的覆盖限制与 `snapshot.json` 中的 `gaps`，不要把缺失当作零。
+在线采集启动时通过 `gh` 取得当前 GitHub 登录凭据，仅在内存中用于访问 `api.github.com`。REST 和 GraphQL 共用最多 3 条 HTTPS 长连接；支持直连和无需认证的 HTTP CONNECT 代理。离线复算不调用 `gh`。
+
+默认每人最多查 100 条近期公开事件、100 个可见点星目标和 20 个公开自有仓库。一次调查默认最多扩展 600 个账号，最多发起 2000 次 GitHub API 请求（含失效连接重连和重定向）；大仓库可先降低 `--limit`、`--accounts` 和 `--budget`。运行 `python3 scripts/audit.py --help` 查看参数。先看报告的覆盖限制与 `snapshot.json` 中的 `gaps`，不要把缺失当作零。
 
 **分享前请检查报告中的账号示例。** 原始快照和分析明细含公开账号标识，建议保留在本地，公开分享优先使用汇总榜单。不要将关联线索用于指控个人或项目。
 

@@ -1,11 +1,20 @@
-"""Read-only public GitHub snapshots. No source checkouts or token handling."""
+"""Read-only public GitHub snapshots. Authentication stays in the collector."""
+import gzip
 import json
 import re
+import ssl
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timezone
+from http.client import HTTPException, HTTPSConnection, RemoteDisconnected
+from queue import LifoQueue
 from threading import Event, Lock
 from urllib.parse import quote, urlsplit
+from urllib.request import getproxies, proxy_bypass
+
+HOST = 'api.github.com'
+WORKERS = 3
 
 
 def now():
@@ -39,39 +48,114 @@ class API:
         self.lock = Lock()
         self.stop = Event()
         self.gaps = []
+        try:
+            auth = subprocess.run(['gh', 'auth', 'token', '--hostname', 'github.com'],
+                                  capture_output=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            raise ValueError('GitHub CLI 认证超时') from None
+        if auth.returncode or not auth.stdout.strip():
+            raise ValueError('请先运行 gh auth login --hostname github.com')
+        self._headers = {'User-Agent': 'github-star-audit', 'Accept-Encoding': 'gzip',
+                         'Authorization': b'Bearer ' + auth.stdout.strip()}
+        context = ssl.create_default_context()
+        proxy = getproxies().get('https')
+        self._pool = LifoQueue(WORKERS)
+        for _ in range(WORKERS):
+            if proxy and not proxy_bypass(HOST):
+                p = urlsplit(proxy if '://' in proxy else 'http://' + proxy)
+                if p.scheme != 'http' or not p.hostname or p.username is not None:
+                    raise ValueError('HTTPS_PROXY 仅支持无需认证的 HTTP CONNECT 代理')
+                conn = HTTPSConnection(p.hostname, p.port or 80, timeout=35, context=context)
+                conn.set_tunnel(HOST, 443)
+            else:
+                conn = HTTPSConnection(HOST, timeout=35, context=context)
+            # Sockets open lazily. LIFO keeps sequential REST and GraphQL calls on one socket.
+            self._pool.put(conn)
 
-    def get(self, endpoint, *, query=None, star=False):
+    def close(self):
+        self._headers.clear()
+        while not self._pool.empty():
+            self._pool.get_nowait().close()
+
+    def _reserve(self):
         with self.lock:
             if self.stop.is_set():
-                return None
+                return False
             if self.calls >= self.budget:
                 self.gaps.append('请求预算耗尽，未完成部分未知')
                 self.stop.set()
-                return None
+                return False
             self.calls += 1
-        cmd = ['gh', 'api', '--hostname', 'github.com', endpoint]
-        if query:
-            cmd.extend(['-f', 'query=' + query])
-        if star:
-            cmd.extend(['-H', 'Accept: application/vnd.github.star+json'])
-        try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=35)
-            result = json.loads(proc.stdout) if proc.stdout.startswith((b'{', b'[')) else None
-        except (subprocess.TimeoutExpired, json.JSONDecodeError):
-            self.gaps.append(endpoint + ': 超时或响应无效')
+            return True
+
+    def get(self, endpoint, *, query=None, star=False):
+        if self.stop.is_set():
             return None
-        if proc.returncode or result is None:
-            status = str(result.get('status', '')) if isinstance(result, dict) else ''
-            if not status:
-                code = re.search(rb'HTTP (\d{3})', proc.stderr)
-                status = code[1].decode() if code else '不可用'
-            if status in ('401', '429') or b'rate limit' in (proc.stderr + proc.stdout).lower():
+        path = '/' + endpoint.lstrip('/')
+        headers = self._headers.copy()
+        headers['Accept'] = 'application/vnd.github.star+json' if star else 'application/vnd.github+json'
+        body = None
+        if query:
+            headers['Content-Type'] = 'application/json'
+            body = json.dumps({'query': query}).encode()
+        conn = self._pool.get()
+        try:
+            # A server can retire a keep-alive socket between calls. Retry only a
+            # stale connection, once, for these read-only operations.
+            reused = conn.sock is not None
+            redirects = 0
+            while self._reserve():
+                try:
+                    conn.request('POST' if query else 'GET', path, body, headers)
+                    with conn.getresponse() as response:
+                        data = response.read()
+                except (RemoteDisconnected, BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
+                    if not reused:
+                        raise
+                    conn.close()
+                    reused = False
+                    continue
+                if not query and response.status in (301, 302, 307, 308) and redirects < 3:
+                    url = urlsplit(response.getheader('Location', ''))
+                    if (url.scheme, url.netloc) not in (('https', HOST), ('', '')) or not url.path.startswith('/'):
+                        self.gaps.append(endpoint + ': 拒绝非 GitHub API 重定向')
+                        return None
+                    path = url.path + ('?' + url.query if url.query else '')
+                    redirects += 1
+                    continue
+                break
+            else:
+                return None
+        except (OSError, HTTPException) as exc:
+            conn.close()
+            self.gaps.append(f'{endpoint}: {type(exc).__name__}')
+            return None
+        finally:
+            self._pool.put(conn)
+
+        try:
+            if response.getheader('Content-Encoding') == 'gzip':
+                data = gzip.decompress(data)
+            if response.status in (401, 429) or (response.status == 403 and (
+                    response.getheader('X-RateLimit-Remaining') == '0' or
+                    response.getheader('Retry-After') or b'rate limit' in data.lower())):
                 self.stop.set()
                 self.gaps.append('认证或限流：已停止后续请求')
-            if query and isinstance(result, dict) and result.get('data'):
-                return result
-            self.gaps.append(f'{endpoint}: {status}')
+            if response.status != 200:
+                self.gaps.append(f'{endpoint}: {response.status}')
+                return None
+            result = json.loads(data)
+        except (OSError, EOFError, ValueError):
+            self.gaps.append(endpoint + ': 响应无效')
             return None
+        if query and result.get('errors'):
+            if any(e.get('type') == 'RATE_LIMITED' or 'rate limit' in e.get('message', '').lower()
+                   for e in result['errors']):
+                self.stop.set()
+                self.gaps.append('GraphQL 限流：已停止后续请求')
+            if not result.get('data'):
+                self.gaps.append(endpoint + ': 无可用数据')
+                return None
         return result
 
     def pages(self, path, limit, *, star=False, events=False):
@@ -213,7 +297,11 @@ def profiles(api, group):
 
 
 def collect(args):
-    api = API(args.budget)
+    with closing(API(args.budget)) as api:
+        return _collect(api, args)
+
+
+def _collect(api, args):
     start = now()
     repo = resolve(api, args.target, args.pages)
     path = 'repos/' + repo['full_name']
@@ -235,7 +323,7 @@ def collect(args):
     fork_full &= len(forks) == repo['forks_count']
     commits, full = upstream(api, path, args.pages) if forks else ({}, False)
     trees = set(commits.values())
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(WORKERS) as pool:
         def inspect(f):
             return inspect_fork(api, f, args.pages, commits, trees, full)
         checked = list(pool.map(inspect, forks))
