@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+.env
+.env.*
+github-star-audit-*/
+snapshot.json
+analysis.json
+report.md
+shared_stars.csv
+confirmed_stars.csv
+all_stars.csv
+recent_events.csv
+shared_forks.csv
+fork_group.csv

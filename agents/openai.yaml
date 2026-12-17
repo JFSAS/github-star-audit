@@ -1,0 +1,4 @@
+interface:
+  display_name: "GitHub Star 来源核查"
+  short_description: "核查疑似刷星和刷 Fork，列出同批账号共同点星的其他项目及对照"
+  default_prompt: "使用 $github-star-audit 核查这个 GitHub 项目的 Star 和 Fork 来源，优先列出关联账号共同点星的其他仓库及对照数据。"

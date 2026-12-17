@@ -1,0 +1,80 @@
+# GitHub Star Audit
+
+一个可独立运行的 GitHub Star / Fork 核查工具，也可以作为 Codex、OMP 的 Agent Skill 使用。输入公开仓库地址，生成中文调查报告和可复算的数据快照。
+
+它重点回答：**给这个仓库点星的一批账号，还共同给哪些项目点过 Star？**
+
+- **共同项目榜**：按去重账号数排名，列出组内占比、对照组占比、24 小时峰值和时间范围。
+- **增长与账号行为**：定位最集中的滚动 24 小时窗口，对比注册时间、公开活动类型、跨仓库操作顺序。
+- **Fork 和贡献**：比对公开分支头、上游提交和文件树，区分可对应副本、不同文件树和无法判定；统计全部状态的 PR 与非 PR Issue。
+- **历史对照**：按数字账号 ID 比较两份快照，支持离线复算。
+
+观察到行为重合，不等于识别了机器人、交易或项目作者。报告中的关联账号数不是虚假 Star 数量。
+
+## 快速开始
+
+需要 Python 3.9+（仅标准库）、Git 和已登录 github.com 的 [GitHub CLI](https://cli.github.com/)。不需要在脚本里填写访问令牌。命令示例适用于 macOS/Linux。
+
+```bash
+git clone https://github.com/JFSAS/github-star-audit.git
+cd github-star-audit
+gh auth status --hostname github.com  # 尚未登录时运行 gh auth login --hostname github.com
+python3 scripts/audit.py OWNER/REPO --out ../audit-result
+```
+
+将 `OWNER/REPO` 替换成目标仓库，也可直接传 GitHub URL。作者主页仅在公开原创仓库唯一时自动解析。输出目录必须尚不存在，已有结果不会被覆盖。
+
+## 安装为 Skill
+
+在克隆的仓库根目录执行对应命令。符号链接指向当前目录，安装后请保留本地仓库。
+
+```bash
+# Codex
+mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
+ln -s "$PWD" "${CODEX_HOME:-$HOME/.codex}/skills/github-star-audit"
+
+# OMP
+mkdir -p "$HOME/.omp/agent/skills"
+ln -s "$PWD" "$HOME/.omp/agent/skills/github-star-audit"
+```
+
+如果目标路径已经存在，请使用原安装或先确认其来源，不要覆盖。新会话中输入：
+
+```text
+$github-star-audit https://github.com/OWNER/REPO
+```
+
+OMP 也可使用 `/skill:github-star-audit OWNER/REPO`。默认交付完整中文调查报告，优先展示共同点星榜。可用自然语言要求只看摘要或深入核查某个共同目标。
+
+## 读取结果
+
+| 文件 | 用途 |
+| --- | --- |
+| `report.md` | 结论、项目指标、共同点星榜、时间分布、账号画像、操作顺序、实际贡献与局限 |
+| `shared_stars.csv` | 近期候选账号共同点星的其他仓库，默认报告列前 20，CSV 保留全部 |
+| `confirmed_stars.csv` | 经其他来源补充、仍可见目标 Star 关系的候选组榜单 |
+| `all_stars.csv` / `recent_events.csv` | 全部点星样本榜 / 历史事件榜；事件不代表当前仍点星 |
+| `shared_forks.csv` / `fork_group.csv` | 点星候选 / Fork 候选共同 Fork 的父仓库 |
+| `snapshot.json` / `analysis.json` | 规范化公开数据和采集缺口 / 分组、关联 ID 与计算结果 |
+
+离线调整筛选参数或与旧样本比较，无需重新访问 GitHub：
+
+```bash
+python3 scripts/audit.py --replay ../audit-result/snapshot.json --min-common 5 --out ../audit-stricter
+python3 scripts/audit.py --replay ../audit-result/snapshot.json --baseline ../earlier/snapshot.json --out ../audit-compare
+```
+
+## 方法与限制
+
+1. 优先取滚动 24 小时内 Fork 最密集的账号组；不足 5 人时取点星窗口。至少 5 名参照成员有其他点星记录才评分。
+2. 排除目标仓库和账号自身，与参照成员逐对计算近期共同点星的仓库数。默认中位数至少 3、最近可见事件至少 10 条且只有 Star / Fork 的账号进入候选组。其他可评分账号作为对照，不代表已知真人。筛选与排名部分使用相同数据，不是独立统计验证。
+3. 榜单按仓库和账号的数字 ID 去重，至少两人共同出现才列出。占比分母是对应组中列表可查的人数，不是该项目总 Star 数。时间均为 UTC。
+4. GitHub 的公开事件有时间和条数限制。完整点星名单可能不可用，取消点星、改写上游历史、只在本地开发等都会影响解释。共享兴趣或同一推广渠道也会造成重合。
+
+默认每人最多查 100 条近期公开事件、100 个可见点星目标和 20 个公开自有仓库。一次调查默认最多扩展 600 个账号，最多发起 2000 次 GitHub CLI 请求；大仓库可先降低 `--limit`、`--accounts` 和 `--budget`。运行 `python3 scripts/audit.py --help` 查看参数。先看报告的覆盖限制与 `snapshot.json` 中的 `gaps`，不要把缺失当作零。
+
+**分享前请检查报告中的账号示例。** 原始快照和分析明细含公开账号标识，建议保留在本地，公开分享优先使用汇总榜单。不要将关联线索用于指控个人或项目。
+
+## License
+
+[MIT](LICENSE)
