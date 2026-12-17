@@ -2,11 +2,20 @@
 
 **这个 GitHub 项目的 Star，是真人在点，还是 Bot 在刷？**
 
-GitHub Star Audit 用公开数据检查一个仓库是否有疑似机器人批量刷 Star / Fork 的迹象，并给出可复核的证据。输入公开仓库地址，即可得到一份中文调查报告和可离线复算的数据快照。它可以作为命令行工具独立运行，也可以作为 Codex、OMP 的 Agent Skill 使用。
+![人手和一排机械臂托起相同的星星，放大镜下的星星露出电路纹路](assets/star-audit.webp)
 
-Star 总数看不出来源，账号行为却会留下痕迹。以 [PaperSearch 的调查报告](https://github.com/JFSAS/github-star-audit/issues/1)为例：67 个 Fork 中有 51 个集中在不到 24 小时内，这 51 个账号最近的 3,207 条公开事件全部是 Star 或 Fork。证据不足时，报告也会如实写明：[NeoRead 的调查报告](https://github.com/JFSAS/github-star-audit/issues/2)核查全部 926 个可见点星账号后，结论是现有公开证据不足以把增长归因于批量刷量。
+给 GitHub Star Audit 一个公开仓库地址，它会追踪点星时间、账号行为和 Fork 里的代码改动，帮你判断是否有批量刷星的迹象。每次核查都会生成一份**中文图表报告**和一份可离线复算的数据快照。
 
-它只陈述公开数据中能观察到的模式，不判定单个账号是真人还是 Bot，不认定项目作者买量，也不估算“假 Star 比例”。报告中的关联账号数是可核实的关联规模，不是虚假 Star 数量。
+[命令行快速开始](#快速开始) · [安装为 Codex / OMP Skill](#安装为-skill) · [查看核查方法](#方法与限制)
+
+## 从一颗 Star 追到一批账号
+
+| 查看完整报告 | 公开数据里看到了什么？ | 怎么解读？ |
+| --- | --- | --- |
+| [PaperSearch](https://github.com/JFSAS/github-star-audit/issues/1) | 67 个 Fork 中，**51 个集中在不到 24 小时内**。这 51 个账号最近的 3,207 条公开事件全是 Star 或 Fork。 | 时间和行为同时高度集中，值得进一步核查。 |
+| [NeoRead](https://github.com/JFSAS/github-star-audit/issues/2) | 核查 **926 个点星账号**，其中 85.3% 的账号对在可见记录中没有共同点过其他项目。 | 现有证据不足以把增长归因于批量刷星。 |
+
+工具识别的是**群体行为模式**，不判定某个账号是真人还是 Bot，也不能证明作者买量。关联账号的比例不是假 Star 的比例。
 
 ## 核查内容
 
