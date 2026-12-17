@@ -17,33 +17,7 @@ def load(path):
         return json.load(fp)
 
 
-def actor_ids(s):
-    if s.get('schema') == 'github-star-audit/v1':
-        return ({x['actor'] for x in s['forks'] + s['current']} |
-                {e['actor'] for e in s['events'] if e['type'] == 'WatchEvent'})
-    if 'recent_star_events' in s and 'forks' in s:
-        return ({e['actor_id'] for e in s['recent_star_events']} |
-                {f['owner']['id'] for f in s['forks']})
-    raise ValueError('历史对照需要本 Skill 的 snapshot.json 或带数字账号 ID 的旧版 Star/Fork evidence.json')
-
-
-def comparison(s, previous, prior):
-    ids = actor_ids(s)
-    result = dict(now=len(ids), then=len(prior), shared=sorted(ids & prior))
-    if previous.get('schema') == 'github-star-audit/v1':
-        result.update(project=previous['repo']['full_name'], date=previous['start'][:10],
-                      stars=previous['repo']['stargazers_count'], forks=len(previous['forks']),
-                      prs=len(previous['prs']), watches=len({e['actor'] for e in previous['events']
-                                                            if e['type'] == 'WatchEvent'}))
-    else:
-        summary = previous.get('summary', {})
-        result.update(project=previous.get('repository'), date=previous.get('checked_date'),
-                      forks=summary.get('forks_checked'), prs=summary.get('pull_requests_all_states'),
-                      watches=summary.get('recent_star_accounts_checked'))
-    return result
-
-
-def save(out, s, analysis, top):
+def save(out, s, analysis, top, charts):
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     for name, obj in [('snapshot',s), ('analysis',analysis)]:
         with (out / (name + '.json')).open('x',encoding='utf-8') as f:
@@ -55,7 +29,7 @@ def save(out, s, analysis, top):
             writer = csv.DictWriter(f, fieldnames=cols, extrasaction='ignore')
             writer.writeheader()
             writer.writerows(rows)
-    (out / 'report.md').write_text(report(s, analysis, top),encoding='utf-8')
+    (out / 'report.md').write_text(report(s, analysis, top, charts),encoding='utf-8')
 
 
 def positive(text):
@@ -69,7 +43,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', nargs='?', help='owner/repo, GitHub URL or unambiguous owner')
     parser.add_argument('--replay', type=Path, help='offline snapshot.json')
-    parser.add_argument('--baseline', type=Path, help='prior snapshot or legacy evidence with actor IDs')
+    parser.add_argument('--png', action='store_true', help='embed PNG charts (requires Pillow 10.1+)')
     parser.add_argument('--out', type=Path, help='new directory only')
     parser.add_argument('--top', type=positive, default=20, help='rows per Markdown ranking')
     parser.add_argument('--min-common', type=positive, default=3, help='median shared Star targets')
@@ -84,16 +58,20 @@ def main():
         parser.error('输出目录已存在，请指定新目录')
     os.umask(0o077)
     try:
-        prior = load(args.baseline) if args.baseline else None
-        prior_ids = actor_ids(prior) if prior is not None else None
+        charts = None
+        if args.png:
+            try:
+                from charts import Charts
+            except ImportError:
+                parser.error('生成 PNG 需 Pillow 10.1+；可用 uv run --with "Pillow>=10.1" 运行')
         s = load(args.replay) if args.replay else collect(args)
         if s.get('schema') != 'github-star-audit/v1':
             parser.error('快照版本不匹配')
         a = analyze(s, args.min_common)
-        if prior is not None:
-            a['baseline'] = comparison(s, prior, prior_ids)
         out = args.out or Path('github-star-audit-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
-        save(out, s, a, args.top)
+        if args.png:
+            charts = Charts(out, s['repo']['full_name'])
+        save(out, s, a, args.top, charts)
         print(out.resolve() / 'report.md')
         print(f"候选组共同点星仓库 {len(a['rankings']['shared_stars'])} 个；采集缺口 {len(s['gaps'])} 项。")
     except (ValueError, OSError) as exc:

@@ -7,7 +7,7 @@
 - **共同项目榜**：按去重账号数排名，列出组内占比、对照组占比、24 小时峰值和时间范围。
 - **增长与账号行为**：定位最集中的滚动 24 小时窗口，对比注册时间、公开活动类型、跨仓库操作顺序。
 - **Fork 和贡献**：比对公开分支头、上游提交和文件树，区分可对应副本、不同文件树和无法判定；统计全部状态的 PR 与非 PR Issue。
-- **历史对照**：按数字账号 ID 比较两份快照，支持离线复算。
+- **单仓库图表报告**：先列项目指标，再展示 Fork 高峰、Star 分布、账号关联与共同点星榜，最后核对实际开发和结论。可看[案例一](https://github.com/JFSAS/github-star-audit/issues/1)和[案例二](https://github.com/JFSAS/github-star-audit/issues/2)。
 
 观察到行为重合，不等于识别了机器人、交易或项目作者。报告中的关联账号数不是虚假 Star 数量。
 
@@ -23,6 +23,14 @@ python3 scripts/audit.py OWNER/REPO --out ../audit-result
 ```
 
 将 `OWNER/REPO` 替换成目标仓库，也可直接传 GitHub URL。作者主页仅在公开原创仓库唯一时自动解析。输出目录必须尚不存在，已有结果不会被覆盖。
+
+默认使用 Markdown 表格和条形图。要生成可在 GitHub 或本地直接显示的 PNG，用 Pillow 10.1+ 复算已保存的数据，不需要重新请求 GitHub：
+
+```bash
+uv run --no-project --with 'Pillow>=10.1' python scripts/audit.py --replay ../audit-result/snapshot.json --png --out ../audit-charts
+```
+
+也可以安装 Pillow 后直接给在线命令加 `--png`。分享 `report.md` 时请一并保留同目录下的 PNG，发布到 Issue 时需替换为公开可访问的图片地址。快照、账号明细不需要上传。
 
 ## 安装为 Skill
 
@@ -44,7 +52,7 @@ ln -s "$PWD" "$HOME/.omp/agent/skills/github-star-audit"
 $github-star-audit https://github.com/OWNER/REPO
 ```
 
-OMP 也可使用 `/skill:github-star-audit OWNER/REPO`。默认交付完整中文调查报告，优先展示共同点星榜。可用自然语言要求只看摘要或深入核查某个共同目标。
+OMP 也可使用 `/skill:github-star-audit OWNER/REPO`。默认交付完整中文调查报告，包含时间分布图和共同点星榜。可用自然语言要求只看摘要或深入核查某个共同目标。
 
 ## 读取结果
 
@@ -57,11 +65,10 @@ OMP 也可使用 `/skill:github-star-audit OWNER/REPO`。默认交付完整中�
 | `shared_forks.csv` / `fork_group.csv` | 点星候选 / Fork 候选共同 Fork 的父仓库 |
 | `snapshot.json` / `analysis.json` | 规范化公开数据和采集缺口 / 分组、关联 ID 与计算结果 |
 
-离线调整筛选参数或与旧样本比较，无需重新访问 GitHub：
+离线调整同一份快照的筛选参数，无需重新访问 GitHub：
 
 ```bash
 python3 scripts/audit.py --replay ../audit-result/snapshot.json --min-common 5 --out ../audit-stricter
-python3 scripts/audit.py --replay ../audit-result/snapshot.json --baseline ../earlier/snapshot.json --out ../audit-compare
 ```
 
 ## 方法与限制

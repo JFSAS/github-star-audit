@@ -120,12 +120,16 @@ def analyze(snapshot, min_common):
     recent, event_names = timelines(users, 'events', target)
     stars, names = timelines(users, 'stars', target)
     parents, parent_names = timelines(users, 'forks', target)
-    sampled = set(watches) if watches else set(current)
-    sample_time = watches or current
-    source = 'WatchEvent' if watches else '可见 Star 关系'
+    # Prefer a complete direct list over a short repository event window.
+    direct = {x['actor']: x['at'] for x in snapshot['current']}
+    complete = snapshot['coverage']['stargazers'] and len(direct) == snapshot['repo']['stargazers_count']
+    sample_time = direct if complete else (watches or current)
+    sampled = set(sample_time)
+    source = '完整 Star 名单' if complete else ('WatchEvent' if watches else '可见 Star 关系')
     ref_source = 'Fork'
     ref_time = forks
-    burst = peak(forks)
+    fork_peak = peak(forks)
+    burst = fork_peak
     if len(burst) < 5:
         ref_source, ref_time = source, sample_time
         burst = peak(ref_time)
@@ -153,7 +157,7 @@ def analyze(snapshot, min_common):
     for n, at in forks.items():
         daily[at[:10]]['forks'] += 1
     groups = dict(recent=cohort, control=control, confirmed=confirmed, linked_forks=linked_forks,
-                  reference=refs, sample=sampled, current=set(current), linked=linked)
+                  reference=refs, sample=sampled, current=set(current), linked=linked, fork_peak=fork_peak)
     rankings = dict(shared_stars=rank(cohort, control, stars, names),
                     confirmed_stars=rank(confirmed, (current.keys() & scores.keys())-confirmed, stars, names),
                     shared_forks=rank(cohort, control, parents, parent_names),
@@ -166,6 +170,10 @@ def analyze(snapshot, min_common):
         peak=dict(size=len(burst), start=min(ranges, default=None), end=max(ranges, default=None), actors=burst),
         groups={k:sorted(v) for k,v in groups.items()}, scores=scores, daily=days,
         star_coverage={k:len(v & stars.keys()) for k,v in groups.items()},
-        activity={k:characteristics(groups[k], users) for k in ('recent','control','confirmed','reference','linked_forks')},
+        activity={k:characteristics(groups[k], users) for k in
+                  ('recent','control','confirmed','reference','linked_forks','fork_peak','sample')},
         ordering=dict(stars=order(cohort, sample_time, recent), control=order(control, sample_time, recent),
-                      forks=order(linked_forks, forks, parents)), rankings=rankings)
+                      forks=order(linked_forks, forks, parents),
+                      visible=order(cohort or sampled, sample_time, stars),
+                      visible_control=order(control, sample_time, stars) if cohort else None),
+        rankings=rankings)
